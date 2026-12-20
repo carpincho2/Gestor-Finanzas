@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlparse
 
-from playwright.async_api import Browser, BrowserContext, Page, Playwright, async_playwright
+from playwright.async_api import BrowserContext, Page, Playwright, async_playwright
 
 from config import BotConfig
 
@@ -92,7 +92,6 @@ class PlaywrightBrowserRecorder:
         self._config = config
         self._lock = asyncio.Lock()
         self._playwright: Playwright | None = None
-        self._browser: Browser | None = None
         self._context: BrowserContext | None = None
         self._page: Page | None = None
         self._started_at: datetime | None = None
@@ -122,21 +121,36 @@ class PlaywrightBrowserRecorder:
 
             try:
                 self._config.recordings_dir.mkdir(parents=True, exist_ok=True)
+                self._config.profile_dir.mkdir(parents=True, exist_ok=True)
                 self._playwright = await async_playwright().start()
-                launch_kwargs: dict[str, object] = {"headless": self._config.headless}
-                if self._config.browser_channel:
-                    launch_kwargs["channel"] = self._config.browser_channel
-                self._browser = await self._playwright.chromium.launch(**launch_kwargs)
+
                 viewport = {
                     "width": self._config.video_width,
                     "height": self._config.video_height,
                 }
-                self._context = await self._browser.new_context(
-                    viewport=viewport,
-                    record_video_dir=str(self._config.recordings_dir),
-                    record_video_size=viewport,
+                context_kwargs: dict[str, object] = {
+                    "headless": self._config.headless,
+                    "viewport": viewport,
+                    "record_video_dir": str(self._config.recordings_dir),
+                    "record_video_size": viewport,
+                    "ignore_default_args": ["--enable-automation"],
+                    "args": ["--disable-blink-features=AutomationControlled"],
+                }
+                if self._config.browser_channel:
+                    context_kwargs["channel"] = self._config.browser_channel
+
+                self._context = await self._playwright.chromium.launch_persistent_context(
+                    user_data_dir=str(self._config.profile_dir),
+                    **context_kwargs,
                 )
-                self._page = await self._context.new_page()
+                self._page = (
+                    self._context.pages[0]
+                    if self._context.pages
+                    else await self._context.new_page()
+                )
+                if self._page.video is None:
+                    self._page = await self._context.new_page()
+
                 await self._page.goto(
                     target_url,
                     wait_until="domcontentloaded",
@@ -211,15 +225,11 @@ class PlaywrightBrowserRecorder:
 
     async def _cleanup_resources(self) -> None:
         """Cierra de forma segura todos los recursos de Playwright y reinicia el estado."""
-        for resource_name, resource in (
-            ("context", self._context),
-            ("browser", self._browser),
-        ):
-            if resource is not None:
-                try:
-                    await resource.close()
-                except Exception as exc:
-                    logger.debug("Ignorando error al cerrar %s: %s", resource_name, exc)
+        if self._context is not None:
+            try:
+                await self._context.close()
+            except Exception as exc:
+                logger.debug("Ignorando error al cerrar context: %s", exc)
 
         if self._playwright is not None:
             try:
@@ -229,7 +239,6 @@ class PlaywrightBrowserRecorder:
 
         self._page = None
         self._context = None
-        self._browser = None
         self._playwright = None
         self._started_at = None
         self._initial_url = None

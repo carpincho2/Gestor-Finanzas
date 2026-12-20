@@ -23,6 +23,7 @@ class BotConfig:
     telegram_token: str
     allowed_user_id: int | None
     recordings_dir: Path
+    profile_dir: Path
     browser_channel: str | None = "chrome"
     headless: bool = False
     video_width: int = 1280
@@ -92,10 +93,19 @@ def load_config(base_dir: Path | None = None) -> BotConfig:
     recordings_dir = _resolve_recordings_dir(os.getenv("RECORDINGS_DIR"), root)
     recordings_dir.mkdir(parents=True, exist_ok=True)
 
+    raw_profile_dir = os.getenv("BROWSER_PROFILE_DIR", "").strip()
+    profile_dir = (
+        _resolve_recordings_dir(raw_profile_dir, root)
+        if raw_profile_dir
+        else recordings_dir / "perfil_chrome"
+    )
+    profile_dir.mkdir(parents=True, exist_ok=True)
+
     return BotConfig(
         telegram_token=token,
         allowed_user_id=allowed_user_id,
         recordings_dir=recordings_dir,
+        profile_dir=profile_dir,
         browser_channel=browser_channel,
         headless=headless,
         video_width=video_width,

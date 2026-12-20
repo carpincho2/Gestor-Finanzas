@@ -60,6 +60,7 @@ El código dentro de `bot-grabador/` fue dividido en módulos pequeños con resp
 
 ## 3. Detalle de decisiones técnicas importantes
 
+- **Perfil persistente y compatibilidad de inicio de sesión (`launch_persistent_context`)**: En lugar de abrir una sesión temporal tipo incógnito cada vez, `recorder.py` guarda un perfil de Chrome en `D:\GrabacionesBot\perfil_chrome` (configurable con `BROWSER_PROFILE_DIR`) y desactiva los indicadores básicos de automatización (`--enable-automation` / `AutomationControlled`). Así puedes iniciar sesión normalmente en los sitios web y tu sesión queda recordada para futuras grabaciones.
 - **Concurrencia segura (`asyncio.Lock`)**: En `recorder.py` se usa un cerrojo asíncrono para evitar errores si envías `/grabar` dos veces seguidas muy rápido.
 - **Limpieza garantizada (`try/finally`)**: Si una página falla al cargar o ocurre un error inesperado, `_cleanup_resources()` cierra el navegador y detiene Playwright para que no queden procesos `chrome.exe` consumiendo memoria RAM.
 - **Entorno virtual en disco local (`C:\Users\carpi\.venvs\bot-grabador`)**: Al intentar crear el entorno virtual en la unidad `H:`, Windows arrojó `WinError 433` (desconexión momentánea del dispositivo al escribir miles de archivos pequeños). Por eso el entorno virtual se ubicó en el disco interno `C:`, mientras que el código fuente ligero vive en `bot-grabador/`. El script `iniciar_bot.bat` detecta automáticamente ese entorno.

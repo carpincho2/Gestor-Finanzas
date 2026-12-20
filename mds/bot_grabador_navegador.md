@@ -85,8 +85,9 @@ El código dentro de `bot-grabador/` fue dividido en módulos pequeños con resp
    HEADLESS=false
    VIDEO_WIDTH=1280
    VIDEO_HEIGHT=720
+   RECORDINGS_DIR=D:\GrabacionesBot
    ```
-   *(Con `BROWSER_CHANNEL=chrome` el bot reutiliza el Google Chrome ya instalado en tu Windows, ahorrando espacio en disco. También puedes usar `msedge` o dejarlo vacío para usar Chromium integrado).*
+   *(Con `BROWSER_CHANNEL=chrome` el bot reutiliza el Google Chrome ya instalado en tu Windows, ahorrando espacio en disco. También puedes usar `msedge` o dejarlo vacío para usar Chromium integrado. `RECORDINGS_DIR` acepta tanto carpetas relativas como rutas absolutas en otro disco, por ejemplo `D:\GrabacionesBot`).*
 
 ### Paso 3: Iniciar el bot
 - Haz doble clic en `bot-grabador/iniciar_bot.bat`, o ejecuta desde PowerShell:

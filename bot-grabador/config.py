@@ -63,6 +63,12 @@ def _parse_positive_int(value: str | None, default: int, var_name: str) -> int:
     return parsed
 
 
+def _resolve_recordings_dir(raw_dir: str | None, root: Path) -> Path:
+    """Resuelve la carpeta de grabaciones aceptando rutas absolutas (ej. D:\\GrabacionesBot) o relativas."""
+    candidate = Path((raw_dir or "grabaciones").strip() or "grabaciones").expanduser()
+    return candidate if candidate.is_absolute() else (root / candidate)
+
+
 def load_config(base_dir: Path | None = None) -> BotConfig:
     """Carga el archivo .env y devuelve una instancia validada de BotConfig."""
     root = base_dir or Path(__file__).resolve().parent
@@ -83,7 +89,7 @@ def load_config(base_dir: Path | None = None) -> BotConfig:
     video_width = _parse_positive_int(os.getenv("VIDEO_WIDTH"), 1280, "VIDEO_WIDTH")
     video_height = _parse_positive_int(os.getenv("VIDEO_HEIGHT"), 720, "VIDEO_HEIGHT")
 
-    recordings_dir = root / os.getenv("RECORDINGS_DIR", "grabaciones")
+    recordings_dir = _resolve_recordings_dir(os.getenv("RECORDINGS_DIR"), root)
     recordings_dir.mkdir(parents=True, exist_ok=True)
 
     return BotConfig(

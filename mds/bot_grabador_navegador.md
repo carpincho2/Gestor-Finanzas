@@ -60,6 +60,7 @@ El código dentro de `bot-grabador/` fue dividido en módulos pequeños con resp
 
 ## 3. Detalle de decisiones técnicas importantes
 
+- **Múltiples grabaciones simultáneas (Multi-pestaña)**: Un mismo `BrowserContext` persistente puede abrir varias pestañas en paralelo (`context.new_page()`), y Playwright graba un archivo `.webm` independiente por cada pestaña (`grabacion_1_...webm`, `grabacion_2_...webm`). Al detener una grabación con `/parar 1`, solo se cierra esa pestaña mientras las demás continúan grabando; el navegador completo se cierra recién al detener la última sesión activa.
 - **Perfil persistente y compatibilidad de inicio de sesión (`launch_persistent_context`)**: En lugar de abrir una sesión temporal tipo incógnito cada vez, `recorder.py` guarda un perfil de Chrome en `D:\GrabacionesBot\perfil_chrome` (configurable con `BROWSER_PROFILE_DIR`) y desactiva los indicadores básicos de automatización (`--enable-automation` / `AutomationControlled`). Así puedes iniciar sesión normalmente en los sitios web y tu sesión queda recordada para futuras grabaciones.
 - **Concurrencia segura (`asyncio.Lock`)**: En `recorder.py` se usa un cerrojo asíncrono para evitar errores si envías `/grabar` dos veces seguidas muy rápido.
 - **Limpieza garantizada (`try/finally`)**: Si una página falla al cargar o ocurre un error inesperado, `_cleanup_resources()` cierra el navegador y detiene Playwright para que no queden procesos `chrome.exe` consumiendo memoria RAM.
@@ -102,8 +103,10 @@ El código dentro de `bot-grabador/` fue dividido en módulos pequeños con resp
 3. Pega ese número en `ALLOWED_USER_ID=987654321` dentro de `bot-grabador/.env` y reinicia el bot. A partir de ese momento, solo tu cuenta de Telegram podrá abrir el navegador en tu PC.
 
 ### Comandos disponibles
-- `/grabar <url>` — Abre Chromium en esa URL y comienza a grabar.
-- `/ir <url>` — Navega a otra página mientras sigue grabando.
-- `/estado` — Muestra la URL actual y los segundos transcurridos.
-- `/parar` — Detiene la grabación, guarda el archivo `.webm` y te lo envía al chat.
+- `/grabar <url>` — Abre una nueva pestaña en esa URL y comienza a grabar con un número de sesión (`#1`, `#2`, ...). Puedes ejecutarlo varias veces para grabar 2 o más páginas a la vez.
+- `/ir <url>` o `/ir <id> <url>` — Navega a otra página sin detener la grabación (indica el `<id>` si hay más de una activa).
+- `/estado` — Lista todas las grabaciones activas con su ID, URL actual y segundos transcurridos.
+- `/parar` — Detiene la grabación (cuando solo hay una activa).
+- `/parar <id>` — Detiene únicamente la grabación con ese número (ej: `/parar 1`) sin interrumpir las demás.
+- `/parar todas` — Detiene todas las grabaciones activas a la vez.
 - `/ayuda` — Muestra la ayuda y tu ID de usuario.

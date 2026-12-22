@@ -6,8 +6,10 @@ import logging
 import sys
 
 from config import ConfigError, load_config
+from email_watcher import ImapEmailWatcher
 from recorder import PlaywrightBrowserRecorder
 from telegram_bot import TelegramRecorderBot
+from watchlist import StreamerWatchlist
 
 
 def configure_logging() -> None:
@@ -17,12 +19,11 @@ def configure_logging() -> None:
         format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
         datefmt="%H:%M:%S",
     )
-    # Reduce el ruido de peticiones HTTP internas de httpx
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def main() -> int:
-    """Ensambla las dependencias e inicia el bot."""
+    """Ensambla todas las dependencias (SOLID Composition Root) e inicia el bot."""
     configure_logging()
     logger = logging.getLogger(__name__)
 
@@ -32,10 +33,23 @@ def main() -> int:
         logger.error("Error de configuración: %s", exc)
         return 1
 
+    watchlist_path = config.recordings_dir / "watchlist.json"
+    watchlist = StreamerWatchlist(
+        storage_path=watchlist_path,
+        default_platform_url=config.default_platform_url,
+    )
+    email_watcher = ImapEmailWatcher(config=config.email, watchlist=watchlist)
     recorder = PlaywrightBrowserRecorder(config=config)
-    bot = TelegramRecorderBot(config=config, recorder=recorder)
+    bot = TelegramRecorderBot(
+        config=config,
+        recorder=recorder,
+        watchlist=watchlist,
+        email_watcher=email_watcher,
+    )
 
     logger.info("Carpeta de grabaciones: %s", config.recordings_dir)
+    logger.info("Favoritas cargadas: %d", len(watchlist.list_all()))
+    logger.info("Vigilancia Gmail configurada: %s", email_watcher.is_configured)
     logger.info("Modo ventana oculta (headless): %s", config.headless)
     bot.run()
     return 0

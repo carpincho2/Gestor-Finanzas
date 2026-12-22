@@ -1,15 +1,15 @@
 """Módulo de automatización y grabación múltiple del navegador con Playwright.
 
 Responsabilidad única (SRP): gestionar el ciclo de vida del contexto persistente
-de Chromium y múltiples grabaciones de video (.webm) simultáneas, una por pestaña.
-Aplica Inversión de Dependencias (DIP) exponiendo el protocolo ScreenRecorder.
+de Chromium y múltiples grabaciones de video (.webm) simultáneas, una por pestaña,
+incluyendo la detección automática de transmisiones finalizadas.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 from playwright.async_api import BrowserContext, Page, Playwright, async_playwright
 
 from config import BotConfig
+from stream_monitor import StreamActivityMonitor, StreamTrackState
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,7 @@ class _RecordingSession:
     page: Page
     started_at: datetime
     initial_url: str
+    stream_state: StreamTrackState = field(default_factory=StreamTrackState)
 
 
 @dataclass(frozen=True)
@@ -82,13 +84,17 @@ class ScreenRecorder(Protocol):
     @property
     def active_recordings(self) -> list[ActiveRecordingInfo]: ...
 
-    async def start(self, url: str) -> ActiveRecordingInfo: ...
+    def is_target_recording(self, url_or_username: str) -> bool: ...
+
+    async def start(self, url: str, expect_stream: bool = False) -> ActiveRecordingInfo: ...
 
     async def navigate(self, url: str, session_id: int | None = None) -> ActiveRecordingInfo: ...
 
     async def stop(self, session_id: int | None = None) -> RecordingResult: ...
 
     async def stop_all(self) -> list[RecordingResult]: ...
+
+    async def stop_finished_streams(self) -> list[RecordingResult]: ...
 
 
 def normalize_url(raw_url: str) -> str:
@@ -109,10 +115,18 @@ def normalize_url(raw_url: str) -> str:
 
 
 class PlaywrightBrowserRecorder:
-    """Implementación de ScreenRecorder con soporte para múltiples pestañas simultáneas."""
+    """Implementación de ScreenRecorder con soporte multi-pestaña y auto-corte offline."""
 
-    def __init__(self, config: BotConfig) -> None:
+    def __init__(
+        self,
+        config: BotConfig,
+        stream_monitor: StreamActivityMonitor | None = None,
+    ) -> None:
         self._config = config
+        self._monitor = stream_monitor or StreamActivityMonitor(
+            grace_period_s=config.offline_grace_period_s,
+            checks_threshold=config.offline_checks_threshold,
+        )
         self._lock = asyncio.Lock()
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
@@ -134,7 +148,19 @@ class PlaywrightBrowserRecorder:
             for session in self._sessions.values()
         ]
 
-    async def start(self, url: str) -> ActiveRecordingInfo:
+    def is_target_recording(self, url_or_username: str) -> bool:
+        """Indica si ya hay una pestaña activa grabando esa misma URL o streamer."""
+        needle = url_or_username.strip().rstrip("/").lower()
+        if not needle:
+            return False
+        for session in self._sessions.values():
+            for candidate in (session.initial_url, session.page.url):
+                clean_candidate = candidate.rstrip("/").lower()
+                if needle == clean_candidate or clean_candidate.endswith(f"/{needle}"):
+                    return True
+        return False
+
+    async def start(self, url: str, expect_stream: bool = False) -> ActiveRecordingInfo:
         """Abre una nueva pestaña grabando en la URL dada (crea el navegador si hace falta)."""
         target_url = normalize_url(url)
 
@@ -145,7 +171,6 @@ class PlaywrightBrowserRecorder:
                 await self._ensure_context()
                 assert self._context is not None
 
-                # Reutiliza la pestaña en blanco inicial solo si aún no está asignada y tiene video.
                 if created_context and self._context.pages and self._context.pages[0].video is not None:
                     page = self._context.pages[0]
                 else:
@@ -165,6 +190,7 @@ class PlaywrightBrowserRecorder:
                     page=page,
                     started_at=now,
                     initial_url=page.url,
+                    stream_state=StreamTrackState(expect_stream=expect_stream),
                 )
                 self._sessions[session_id] = session
                 logger.info("Grabación #%d iniciada en %s", session_id, session.initial_url)
@@ -195,6 +221,9 @@ class PlaywrightBrowserRecorder:
                     wait_until="domcontentloaded",
                     timeout=self._config.navigation_timeout_ms,
                 )
+                session.stream_state = StreamTrackState(
+                    expect_stream=session.stream_state.expect_stream
+                )
                 logger.info("Grabación #%d navegó a %s", session.session_id, session.page.url)
                 return ActiveRecordingInfo(
                     session_id=session.session_id,
@@ -220,6 +249,32 @@ class PlaywrightBrowserRecorder:
             for session in list(self._sessions.values()):
                 results.append(await self._stop_session_locked(session))
             return results
+
+    async def stop_finished_streams(self) -> list[RecordingResult]:
+        """Inspecciona pestañas activas y detiene automáticamente las que terminaron su vivo."""
+        if not self._config.auto_stop_offline or not self._sessions:
+            return []
+
+        async with self._lock:
+            finished_results: list[RecordingResult] = []
+            for session in list(self._sessions.values()):
+                is_done = await self._monitor.is_stream_finished(
+                    page=session.page,
+                    started_at=session.started_at,
+                    state=session.stream_state,
+                )
+                if is_done:
+                    logger.info(
+                        "Fin de transmisión detectado en #%d (%s). Guardando video...",
+                        session.session_id,
+                        session.initial_url,
+                    )
+                    try:
+                        result = await self._stop_session_locked(session)
+                        finished_results.append(result)
+                    except RecorderError as exc:
+                        logger.error("Error cerrando stream finalizado #%d: %s", session.session_id, exc)
+            return finished_results
 
     async def _stop_session_locked(self, session: _RecordingSession) -> RecordingResult:
         """Cierra una pestaña, finaliza su .webm y libera el navegador si ya no quedan sesiones."""

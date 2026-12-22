@@ -1,18 +1,14 @@
 # Secretos y Configuraciones Locales
 api/.env
-bot-grabador/.env
 .env
 
 # Entornos Virtuales y Dependencias de Python
 api/fluxo_venv/
 fluxo_venv/
-bot-grabador/.venv/
-bot-grabador/grabaciones/
 venv/
 .venv/
 __pycache__/
 api/__pycache__/
-bot-grabador/__pycache__/
 *.pyc
 
 # Base de Datos Local de Pruebas
